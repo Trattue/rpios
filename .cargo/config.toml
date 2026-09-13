@@ -1,4 +1,4 @@
 [build]
 target = "aarch64-unknown-none-softfloat"
 
-rustflags = ["-C", "link-arg=-Traspi3b.ld"]
+rustflags = ["-C", "link-arg=-Tlinker.ld"]

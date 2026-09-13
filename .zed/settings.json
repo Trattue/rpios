@@ -4,12 +4,11 @@
       "initialization_options": {
         "cargo": {
           "target": "aarch64-unknown-none-softfloat",
-          "features": ["raspberry_pi_3b"]
         },
         "check": {
-          "allTargets": false
-        }
-      }
-    }
-  }
+          "allTargets": false,
+        },
+      },
+    },
+  },
 }

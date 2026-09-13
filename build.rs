@@ -3,5 +3,5 @@ fn main() {
 }
 
 fn register_link_script() {
-    println!("cargo:rerun-if-changed=raspi3b.ld");
+    println!("cargo:rerun-if-changed=linker.ld");
 }

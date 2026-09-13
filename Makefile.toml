@@ -11,7 +11,7 @@ dependencies = ["compile"]
 
 [tasks.compile]
 command = "cargo"
-args = ["build", "--release", "--features", "raspberry_pi_3b"]
+args = ["build", "--release"]
 
 [tasks.qemu]
 command = "qemu-system-aarch64"
