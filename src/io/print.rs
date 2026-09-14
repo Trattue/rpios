@@ -1,11 +1,15 @@
+use crate::io::{MmioDataRegister, MmioFlagRegister, MmioUart, UART};
+
 pub struct QemuUart;
 
 impl core::fmt::Write for QemuUart {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        while unsafe { UART.fr().value() } & (1 << 5) > 0 {}
+
         for c in s.chars() {
             unsafe {
-                core::ptr::write_volatile(0x3F20_1000 as *mut u8, c as u8);
-            }
+                UART.dr().set_value(c as u8 as u32);
+            };
         }
 
         Ok(())
@@ -16,7 +20,7 @@ impl core::fmt::Write for QemuUart {
 macro_rules! print {
     ($($arg:tt)*) => ({
         use core::fmt::Write;
-        let _ = write!(crate::print::QemuUart, $($arg)*);
+        let _ = write!(crate::io::print::QemuUart, $($arg)*);
     });
 }
 

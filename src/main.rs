@@ -3,8 +3,10 @@
 
 use core::{arch::asm, panic::PanicInfo};
 
+use crate::io::read::read_char;
+
 mod boot;
-mod print;
+mod io;
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
@@ -16,5 +18,7 @@ fn panic(_info: &PanicInfo) -> ! {
 
 unsafe fn main() {
     println!("Hello World!");
-    panic!();
+    loop {
+        println!("{}", read_char());
+    }
 }
