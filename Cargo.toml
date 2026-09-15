@@ -1,3 +1,6 @@
+[workspace]
+members = ["mmio-macro", "mmio"]
+
 [package]
 name = "rpios"
 version = "0.1.0"
@@ -11,3 +14,6 @@ path = "src/main.rs"
 panic = "abort"
 lto = true
 strip = true
+
+[dependencies]
+mmio = { path = "mmio", version = "0.1.0" }

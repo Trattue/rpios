@@ -4,11 +4,11 @@ pub struct QemuUart;
 
 impl core::fmt::Write for QemuUart {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        while unsafe { UART.fr().value() } & (1 << 5) > 0 {}
+        while unsafe { UART.fr().value().read() } & (1 << 5) > 0 {}
 
         for c in s.chars() {
             unsafe {
-                UART.dr().set_value(c as u8 as u32);
+                UART.dr().value().write(c as u8 as u32);
             };
         }
 
