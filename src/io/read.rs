@@ -1,7 +1,7 @@
-use crate::io::{MmioDataRegister, MmioFlagRegister, MmioUart, UART};
+use crate::io::uart::{MmioUart, UART};
 
 pub fn read_char() -> char {
-    while unsafe { UART.fr().value().read() } & (1 << 4) > 0 {}
+    while UART.fr().read().rxfe() {}
 
-    unsafe { UART.dr().value().read() as u8 as char }
+    UART.dr().read().data() as char
 }

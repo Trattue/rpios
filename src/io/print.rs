@@ -1,15 +1,14 @@
-use crate::io::{MmioDataRegister, MmioFlagRegister, MmioUart, UART};
+use crate::io::uart::{MmioUart, UART};
 
 pub struct QemuUart;
 
 impl core::fmt::Write for QemuUart {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        while unsafe { UART.fr().value().read() } & (1 << 5) > 0 {}
+        while UART.fr().read().txff() {}
 
         for c in s.chars() {
-            unsafe {
-                UART.dr().value().write(c as u8 as u32);
-            };
+            let dr = UART.dr().read().with_data(c as u8);
+            UART.dr().write(dr);
         }
 
         Ok(())
