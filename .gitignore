@@ -1,2 +1,19 @@
-target/
-**/.DS_Store
+# Ingore everything
+/*
+
+# Whitelist
+!/.cargo/
+!/.zed/
+!/mmio/
+!/mmio-macro/
+!/src/
+!/.gitignore
+!/build.rs
+!/Cargo.lock
+!/Cargo.toml
+!/linker.ld
+!/Makefile.toml
+!/README.md
+
+# Blacklist
+/**/.DS_store

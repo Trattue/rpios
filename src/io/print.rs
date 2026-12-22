@@ -1,14 +1,26 @@
-use crate::io::uart::{MmioUart, UART};
+use crate::io::mini_uart::{MINI_UART, MmioMiniUart};
 
 pub struct QemuUart;
 
 impl core::fmt::Write for QemuUart {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        while UART.fr().read().txff() {}
-
         for c in s.chars() {
-            let dr = UART.dr().read().with_data(c as u8);
-            UART.dr().write(dr);
+            while !MINI_UART.lsr().read().transmitter_empty() {}
+
+            self.write_char(c)?;
+        }
+
+        Ok(())
+    }
+
+    fn write_char(&mut self, c: char) -> core::fmt::Result {
+        let io = MINI_UART.io().read().with_data(c as u8);
+        MINI_UART.io().write(io);
+
+        // Fix for enter in QEMU terminal not creating newline.
+        // TODO: move this hack to a console trait
+        if c == '\r' {
+            self.write_char('\n')?;
         }
 
         Ok(())

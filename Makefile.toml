@@ -22,6 +22,8 @@ args = [
     "-M",
     "raspi3b",
     "-serial",
+    "null",
+    "-serial",
     "stdio",
     "-display",
     "none",

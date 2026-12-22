@@ -1,7 +1,7 @@
-use crate::io::uart::{MmioUart, UART};
+use crate::io::mini_uart::{MINI_UART, MmioMiniUart};
 
 pub fn read_char() -> char {
-    while UART.fr().read().rxfe() {}
+    while !MINI_UART.lsr().read().data_ready() {}
 
-    UART.dr().read().data() as char
+    MINI_UART.io().read().data() as char
 }

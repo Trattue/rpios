@@ -19,6 +19,6 @@ fn panic(_info: &PanicInfo) -> ! {
 unsafe fn main() {
     println!("Hello World!");
     loop {
-        println!("{}", read_char());
+        print!("{}", read_char());
     }
 }
