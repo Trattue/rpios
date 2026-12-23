@@ -1,18 +1,25 @@
-use core::mem::offset_of;
+use core::{arch::asm, mem::offset_of};
 
-use arbitrary_int::{u2, u4};
+use arbitrary_int::{u2, u3, u4};
 use bitbybit::bitfield;
 use mmio::{Mmio, MmioRead, MmioReadWrite};
 
+use crate::io::{
+    aux::{AUX, MmioAuxiliaryPeripheralRegisters},
+    gpio::{GPIO, MmioGpioRegisters},
+};
+
+const MINI_UART_BUS_ADDRESS: usize = 0x7E21_5040;
+const MINI_UART_PHYSICAL_ADDRESS: usize = 0x3F21_5040;
+
 /// Mini UART MMIO
-///
-/// Bus address 0x7E21_5040 = physical address 0x3F21_5040.
-pub const MINI_UART: Mmio<MiniUart> = Mmio(0x3F21_5040 as *mut MiniUart);
+pub const MINI_UART: Mmio<MiniUartRegisters> =
+    Mmio(MINI_UART_PHYSICAL_ADDRESS as *mut MiniUartRegisters);
 
 /// Mini UART Registers
 #[derive(Mmio)]
 #[repr(C)]
-pub struct MiniUart {
+pub struct MiniUartRegisters {
     /// IO data register
     io: MiniUartIoRegister,
 
@@ -50,17 +57,17 @@ pub struct MiniUart {
 const _: () = {
     // `assert_eq!()` doesn't work with const, see
     // https://github.com/rust-lang/rust/issues/119826
-    assert!(offset_of!(MiniUart, io) == 0x0);
-    assert!(offset_of!(MiniUart, ier) == 0x7E21_5044 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, iir) == 0x7E21_5048 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, lcr) == 0x7E21_504C - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, mcr) == 0x7E21_5050 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, lsr) == 0x7E21_5054 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, msr) == 0x7E21_5058 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, scratch) == 0x7E21_505C - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, cntl) == 0x7E21_5060 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, stat) == 0x7E21_5064 - 0x7E21_5040);
-    assert!(offset_of!(MiniUart, baud) == 0x7E21_5068 - 0x7E21_5040);
+    assert!(offset_of!(MiniUartRegisters, io) == 0x7E21_5040 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, ier) == 0x7E21_5044 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, iir) == 0x7E21_5048 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, lcr) == 0x7E21_504C - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, mcr) == 0x7E21_5050 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, lsr) == 0x7E21_5054 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, msr) == 0x7E21_5058 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, scratch) == 0x7E21_505C - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, cntl) == 0x7E21_5060 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, stat) == 0x7E21_5064 - MINI_UART_BUS_ADDRESS);
+    assert!(offset_of!(MiniUartRegisters, baud) == 0x7E21_5068 - MINI_UART_BUS_ADDRESS);
 };
 
 /// AUX_MU_IO Register
@@ -201,7 +208,7 @@ pub struct MiniUartLineStatusRegister {
 #[bitfield(u32)]
 pub struct MiniUartModemStatusRegister {
     /// If clear, UART1_CTS is high; if set, UART1_CTS is low.
-    #[bit(1, r)]
+    #[bit(5, r)]
     clear_to_send_low: bool,
 }
 
@@ -336,6 +343,82 @@ pub struct MiniUartBaudRateRegister {
     baud_rate: u16,
 }
 
-fn init_uart() {
-    todo!()
+pub fn init_uart() {
+    gpio_setup();
+    unsafe { asm!("dsb sy") }; // TODO double check this
+    mini_uart_setup();
+}
+
+fn gpio_setup() {
+    // Pull up GPIO15. By default, it is low, but UART idles on high -> we
+    // would receive null bytes if nothing is connected.
+    let gppud = GPIO.gppud().read().with_pull_up_down(u2::new(0b10));
+    GPIO.gppud().write(gppud);
+    wait_cycles(2000); // TODO find out how to calculate educated guess from 150
+    let gppudclk0 = GPIO.gppudclk0().read().with_pull_up_down_clock_15(true);
+    GPIO.gppudclk0().write(gppudclk0);
+    wait_cycles(2000); // TODO find out how to calculate educated guess from 150
+    let gppud = GPIO.gppud().read().with_pull_up_down(u2::new(0b00));
+    GPIO.gppud().write(gppud);
+    let gppudclk0 = GPIO.gppudclk0().read().with_pull_up_down_clock_15(false);
+    GPIO.gppudclk0().write(gppudclk0);
+
+    // Set GPIO14 to TXD1 (ALT5) and GPIO15 to RXD1 (ALT5). For this, we need
+    // to write 0b010 to FSEL14 and FSEL15 in GPFSEL1.
+    let gpfsel1 = GPIO
+        .gpfsel1()
+        .read()
+        .with_fsel14(u3::new(0b010))
+        .with_fsel15(u3::new(0b010));
+    GPIO.gpfsel1().write(gpfsel1);
+}
+
+#[inline(always)]
+fn wait_cycles(n: usize) {
+    for _ in 0..n {
+        unsafe { asm!("nop") };
+    }
+}
+
+// TODO: Explicitly set some registers to 0, e.g. ier and mcr
+// TODO: set other values in lcr, iir, baud, cntl to 0
+fn mini_uart_setup() {
+    // Enable Mini UART
+    let enables = AUX.enables().read().with_mini_uart_enable(true);
+    AUX.enables().write(enables);
+
+    // Wait for transmission to finish, then disable receiver and transmitter,
+    // wait until idle, clear FIFOs.
+    while !MINI_UART.stat().read().transmitter_done() {}
+    let cntl = MINI_UART
+        .cntl()
+        .read()
+        .with_receiver_enable(false)
+        .with_transmitter_enable(false);
+    MINI_UART.cntl().write(cntl);
+    while !MINI_UART.stat().read().transmitter_idle() || !MINI_UART.stat().read().receiver_idle() {}
+    let iir = MINI_UART.iir().read().with_data(u2::new(0b11));
+    MINI_UART.iir().write(iir);
+
+    // 8-bit mode
+    let lcr = MINI_UART.lcr().read().with_data_size(u2::new(0b11));
+    MINI_UART.lcr().write(lcr);
+
+    // Target baud rate: 115200
+    //
+    // We know that the core clock is locked to 250MHz due to enable_uart and
+    // not using force_turbo.
+    //
+    // 115200 = 250000000 / (8 * (x + 1))
+    // x = round(250000000 / 115200 / 8 - 1) = round(271,27 - 1) = 270
+    let baud = MINI_UART.baud().read().with_baud_rate(270);
+    MINI_UART.baud().write(baud);
+
+    // Re-enable receiver and transmitter
+    let cntl = MINI_UART
+        .cntl()
+        .read()
+        .with_receiver_enable(true)
+        .with_transmitter_enable(true);
+    MINI_UART.cntl().write(cntl);
 }

@@ -1,19 +1,22 @@
+use core::arch::asm;
+
 use crate::main;
 
 mod start {
-    use core::arch::asm;
+    use core::arch::naked_asm;
 
+    #[unsafe(naked)]
     #[unsafe(link_section = ".init")]
     #[unsafe(no_mangle)]
     pub extern "C" fn _start() -> ! {
-        unsafe { asm!(include_str!("boot.s")) };
-        loop {
-            unsafe { asm!("wfe") };
-        }
+        naked_asm!(include_str!("boot.s"));
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe fn _start_rust() {
+pub extern "C" fn _start_rust() -> ! {
     unsafe { main() };
+    loop {
+        unsafe { asm!("wfe") };
+    }
 }

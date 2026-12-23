@@ -5,8 +5,11 @@ default_to_workspace = false
 alias = "build"
 
 [tasks.build]
-command = "mv"
+command = "rust-objcopy"
 args = [
+    "--strip-all",
+    "-O",
+    "binary",
     "./target/aarch64-unknown-none-softfloat/release/kernel8",
     "./target/aarch64-unknown-none-softfloat/release/kernel8.img",
 ]

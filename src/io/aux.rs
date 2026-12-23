@@ -3,28 +3,31 @@ use core::mem::offset_of;
 use bitbybit::bitfield;
 use mmio::{Mmio, MmioRead, MmioReadWrite};
 
+const AUX_PHYSICAL_ADDRESS: usize = 0x3F21_5000;
+
 /// AUX Registers MMIO
 ///
 /// Bus address 0x7E21_5000 = physical address 0x3F21_5000.
-pub const AUX: Mmio<AuxiliaryPeripherals> = Mmio(0x3F21_5000 as *mut AuxiliaryPeripherals);
+pub const AUX: Mmio<AuxiliaryPeripheralRegisters> =
+    Mmio(AUX_PHYSICAL_ADDRESS as *mut AuxiliaryPeripheralRegisters);
 
 /// AUX Registers
 ///
 /// Control Mini UART, SPI1, SPI2 devices.
 #[derive(Mmio)]
 #[repr(C)]
-pub struct AuxiliaryPeripherals {
+pub struct AuxiliaryPeripheralRegisters {
     /// Interrupt status register
-    irq: AuxiliaryInterruptQueue,
+    irq: AuxiliaryInterruptQueueRegister,
     /// Auxiliary enable register
-    enables: AuxiliaryEnable,
+    enables: AuxiliaryEnableRegister,
 }
 
 const _: () = {
     // `assert_eq!()` doesn't work with const, see
     // https://github.com/rust-lang/rust/issues/119826
-    assert!(offset_of!(AuxiliaryPeripherals, irq) == 0x0);
-    assert!(offset_of!(AuxiliaryPeripherals, enables) == 0x4);
+    assert!(offset_of!(AuxiliaryPeripheralRegisters, irq) == 0x0);
+    assert!(offset_of!(AuxiliaryPeripheralRegisters, enables) == 0x4);
 };
 
 /// AUXIRQ Register
@@ -33,7 +36,7 @@ const _: () = {
 #[derive(MmioRead)]
 #[repr(C)]
 #[bitfield(u32)]
-pub struct AuxiliaryInterruptQueue {
+pub struct AuxiliaryInterruptQueueRegister {
     /// Whether the SPI2 module has an interrupt pending.
     #[bit(2, r)]
     spi_2_irq: bool,
@@ -53,7 +56,7 @@ pub struct AuxiliaryInterruptQueue {
 #[derive(MmioReadWrite)]
 #[repr(C)]
 #[bitfield(u32)]
-pub struct AuxiliaryEnable {
+pub struct AuxiliaryEnableRegister {
     /// Enables the SPI2 module.
     #[bit(2, rw)]
     spi_2_enable: bool,

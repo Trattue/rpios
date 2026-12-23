@@ -9,8 +9,8 @@ b 4f
 // This code is only executed on the master core. Here we will initialize our
 // Rust runtime by zero-ing the BSS section and setting the stack pointer.
 1:
-ldr x0, __bss_start
-ldr x1, __bss_end
+ldr x0, =__bss_start
+ldr x1, =__bss_end
 2:
 cmp x0, x1
 beq 3f
@@ -22,4 +22,6 @@ mov sp, x0
 b _start_rust
 
 4:
+wfe
+b 4b
 // End of assembly

@@ -3,7 +3,7 @@
 
 use core::{arch::asm, panic::PanicInfo};
 
-use crate::io::read::read_char;
+use crate::io::{mini_uart::init_uart, uart_serial::read_char};
 
 mod boot;
 mod io;
@@ -17,6 +17,8 @@ fn panic(_info: &PanicInfo) -> ! {
 }
 
 unsafe fn main() {
+    init_uart();
+
     println!("Hello World!");
     loop {
         print!("{}", read_char());
