@@ -10,6 +10,9 @@ edition = "2024"
 name = "kernel8"
 path = "src/main.rs"
 
+[profile.dev]
+panic = "abort"
+
 [profile.release]
 panic = "abort"
 lto = true

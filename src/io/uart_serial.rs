@@ -1,25 +1,31 @@
-use crate::io::mini_uart::{MINI_UART, MmioMiniUartRegisters};
+use core::fmt::{Result, Write};
+
+use crate::io::mini_uart::{MINI_UART, MiniUartIoRegister, MmioMiniUartRegisters};
 
 pub struct UartSerial;
 
-impl core::fmt::Write for UartSerial {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        for c in s.chars() {
-            while !MINI_UART.lsr().read().transmitter_empty() {}
-
-            self.write_char(c)?;
+impl Write for UartSerial {
+    fn write_str(&mut self, s: &str) -> Result {
+        for b in s.bytes() {
+            self.write_byte(b)?;
         }
 
         Ok(())
     }
+}
 
-    fn write_char(&mut self, c: char) -> core::fmt::Result {
-        let io = MINI_UART.io().read().with_data(c as u8);
+impl UartSerial {
+    pub fn write_byte(&mut self, b: u8) -> Result {
+        while !MINI_UART.lsr().read().transmitter_not_full() {}
+
+        // Reading pops from the receive FIFO, so we should only write to the
+        // register
+        let io = MiniUartIoRegister::ZERO.with_transmit_data(b);
         MINI_UART.io().write(io);
 
         // Fix for enter in QEMU terminal not creating newline.
         // TODO: move this hack to a console trait
-        if c == '\r' {
+        if b == b'\r' {
             self.write_char('\n')?;
         }
 
@@ -37,12 +43,13 @@ macro_rules! print {
 
 #[macro_export]
 macro_rules! println {
-    () => ($crate::print!("\r\n"));
-    ($($arg:tt)*) => ($crate::print!("{}\r\n", format_args!($($arg)*)));
+    // write_char() will create \r\n from this
+    // TODO: make this not so hacky
+    () => ($crate::print!("\r"));
+    ($($arg:tt)*) => ($crate::print!("{}\r", format_args!($($arg)*)));
 }
 
-pub fn read_char() -> char {
+pub fn read_byte() -> u8 {
     while !MINI_UART.lsr().read().data_ready() {}
-
-    MINI_UART.io().read().data() as char
+    MINI_UART.io().read().receive_data()
 }

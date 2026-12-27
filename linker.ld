@@ -1,7 +1,7 @@
 __binary_entry = 0x80000;
 __boot_core_stack_start = 0x0;
 
-ENTRY(__binary_entry)
+ENTRY(_start)
 
 /* Flags:
  * 4 == R
@@ -28,7 +28,7 @@ SECTIONS {
      * Code
      */
     .text : {
-        *(.init)
+        KEEP(*(.init))
         *(.text)
         *(.text.*)
     } :segment_code
@@ -46,7 +46,8 @@ SECTIONS {
 
     .bss (NOLOAD) : ALIGN(16) {
         __bss_start = .;
-        *(.bss*);
+        *(.bss .bss.*)
+        *(COMMON)
         . = ALIGN(16);
         __bss_end = .;
     } :segment_data
@@ -56,3 +57,6 @@ SECTIONS {
      */
     /DISCARD/ : { *(.comment*) }
 }
+
+ASSERT(_start == __binary_entry, "_start must be at 0x80000");
+ASSERT(__boot_core_stack_end % 16 == 0, "stack must be 16-byte aligned");

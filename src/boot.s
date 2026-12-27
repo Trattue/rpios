@@ -3,8 +3,7 @@
 // of the mpidr_el1 register.
 mrs x4, mpidr_el1
 and x4, x4, #0xFF
-cbz x4, 1f
-b 4f
+cbnz x4, 4f
 
 // This code is only executed on the master core. Here we will initialize our
 // Rust runtime by zero-ing the BSS section and setting the stack pointer.
@@ -13,7 +12,7 @@ ldr x0, =__bss_start
 ldr x1, =__bss_end
 2:
 cmp x0, x1
-beq 3f
+b.hs 3f
 stp	xzr, xzr, [x0], #16
 b 2b
 3:

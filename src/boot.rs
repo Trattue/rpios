@@ -15,7 +15,7 @@ mod start {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _start_rust() -> ! {
-    unsafe { main() };
+    main();
     loop {
         unsafe { asm!("wfe") };
     }

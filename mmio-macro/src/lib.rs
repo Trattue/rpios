@@ -120,6 +120,8 @@ fn access_strategy(input: &DeriveInput) -> AccessStrategy {
                 raw_ty = quote!(u32);
             } else if ty_str.contains("u64") {
                 raw_ty = quote!(u64);
+            } else if ty_str.contains("u128") {
+                raw_ty = quote!(u128);
             }
 
             return AccessStrategy {

@@ -1,7 +1,6 @@
 use core::mem::offset_of;
 
-use arbitrary_int::{u2, u3};
-use bitbybit::bitfield;
+use bitbybit::{bitenum, bitfield};
 use mmio::{Mmio, MmioReadWrite};
 
 const GPIO_BUS_ADDRESS: usize = 0x7E20_0000;
@@ -88,39 +87,58 @@ const _: () = {
     assert!(offset_of!(GpioRegisters, gppudclk1) == 0x7E20_009C - GPIO_BUS_ADDRESS);
 };
 
+#[bitenum(u3, exhaustive = true)]
+pub enum FunctionSelectValue {
+    Input = 0b000,
+    Output = 0b001,
+    Alt0 = 0b100,
+    Alt1 = 0b101,
+    Alt2 = 0b110,
+    Alt3 = 0b111,
+    Alt4 = 0b011,
+    Alt5 = 0b010,
+}
+
 #[derive(MmioReadWrite)]
 #[repr(C)]
 #[bitfield(u32)]
 pub struct GpioFunctionSelect1Register {
     #[bits(27..=29, rw)]
-    fsel19: u3,
+    fsel19: FunctionSelectValue,
 
     #[bits(24..=26, rw)]
-    fsel18: u3,
+    fsel18: FunctionSelectValue,
 
     #[bits(21..=23, rw)]
-    fsel17: u3,
+    fsel17: FunctionSelectValue,
 
     #[bits(18..=20, rw)]
-    fsel16: u3,
+    fsel16: FunctionSelectValue,
 
     #[bits(15..=17, rw)]
-    fsel15: u3,
+    fsel15: FunctionSelectValue,
 
     #[bits(12..=14, rw)]
-    fsel14: u3,
+    fsel14: FunctionSelectValue,
 
     #[bits(9..=11, rw)]
-    fsel13: u3,
+    fsel13: FunctionSelectValue,
 
     #[bits(6..=8, rw)]
-    fsel12: u3,
+    fsel12: FunctionSelectValue,
 
     #[bits(3..=5, rw)]
-    fsel11: u3,
+    fsel11: FunctionSelectValue,
 
     #[bits(0..=2, rw)]
-    fsel10: u3,
+    fsel10: FunctionSelectValue,
+}
+
+#[bitenum(u2)]
+pub enum PullValue {
+    Off = 0b00,
+    Down = 0b01,
+    Up = 0b10,
 }
 
 /// GPPUD Register
@@ -137,7 +155,7 @@ pub struct GpioPullUpDownRegister {
     /// - 0b01: Enable pull down control
     /// - 0b10: Enable pull up control
     #[bits(0..=1, rw)]
-    pull_up_down: u2,
+    pull_up_down: Option<PullValue>,
 }
 
 #[derive(MmioReadWrite)]

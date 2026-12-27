@@ -1,12 +1,19 @@
-use core::{arch::asm, mem::offset_of};
+use core::{
+    arch::asm,
+    mem::offset_of,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
-use arbitrary_int::{u2, u3, u4};
-use bitbybit::bitfield;
+use arbitrary_int::{u2, u4};
+use bitbybit::{bitenum, bitfield};
 use mmio::{Mmio, MmioRead, MmioReadWrite};
 
 use crate::io::{
     aux::{AUX, MmioAuxiliaryPeripheralRegisters},
-    gpio::{GPIO, MmioGpioRegisters},
+    gpio::{
+        FunctionSelectValue, GPIO, GpioPullUpDownClock0Register, GpioPullUpDownRegister,
+        MmioGpioRegisters, PullValue,
+    },
 };
 
 const MINI_UART_BUS_ADDRESS: usize = 0x7E21_5040;
@@ -80,10 +87,15 @@ const _: () = {
 #[repr(C)]
 #[bitfield(u32)]
 pub struct MiniUartIoRegister {
-    /// Data written is put into the transmit FIFO, data read is taken from the
-    /// receive FIFO.
-    #[bits(0..=7, rw)]
-    data: u8,
+    /// Data written is put into the transmit FIFO.
+    #[bits(0..=7, w)]
+    transmit_data: u8,
+
+    /// Data read is taken from the receive FIFO.
+    ///
+    /// Warning: Reading pops from the receive FIFO!
+    #[bits(0..=7, r)]
+    receive_data: u8,
 }
 
 /// AUX_MU_IER Register
@@ -111,6 +123,20 @@ pub struct MiniUartEnableInterruptRegister {
     enable_receive_interrupts: bool,
 }
 
+#[bitenum(u2)]
+pub enum InterruptIdValue {
+    NoInterrupts = 0b00,
+    TransmitHoldingRegisterEmpty = 0b01,
+    ReceiverHoldsValidByte = 0b10,
+}
+
+#[bitenum(u2)]
+pub enum ClearFifoValue {
+    ReceiveFifo = 0b01,
+    TransmitFifo = 0b10,
+    Both = 0b11,
+}
+
 /// AUX_MU_IIR Register
 ///
 /// Shows interrupt status.
@@ -118,23 +144,28 @@ pub struct MiniUartEnableInterruptRegister {
 #[repr(C)]
 #[bitfield(u32)]
 pub struct MiniUartInterruptIdentifyRegister {
-    /// Reads interrupt ID, writes FIFO clear.
-    ///
-    /// Interrupt ID:
-    /// - 0b00: No interrupts
-    /// - 0b01: Transmit holding register empty
-    /// - 0b10: Receiver holds valid byte
+    /// Reads interrupt ID
+    #[bits(1..=2, r)]
+    interrupt_id: Option<InterruptIdValue>,
+
+    /// Writes FIFO clear
     ///
     /// Clear FIFO:
     /// - 0b01: Clears receive FIFO
     /// - 0b10: Clears transmit FIFO
     /// - 0b11: Clears both
-    #[bits(1..=2, rw)]
-    data: u2, // TODO: custom read and write functions
+    #[bits(1..=2, w)]
+    clear_fifo: Option<ClearFifoValue>,
 
     /// Clear if interrupt is pending.
     #[bit(0, r)]
     no_interrupt: bool,
+}
+
+#[bitenum(u2)]
+pub enum DataSizeValue {
+    Bits7 = 0b00,
+    Bits8 = 0b11,
 }
 
 /// AUX_MU_LCR Register
@@ -147,16 +178,15 @@ pub struct MiniUartInterruptIdentifyRegister {
 #[repr(C)]
 #[bitfield(u32)]
 pub struct MiniUartLineControlRegister {
+    // TODO: we don't consider DLAB here. Make sure it is set to 0 at UART init
     /// If set, UART1_TX line is low. Indicates break condition if held for
     /// >=12 bits times.
     #[bit(6, rw)]
     break_: bool,
 
-    /// UART mode:
-    /// - 0b00: 7-bit mode
-    /// - 0b11: 8-bit mode
+    /// UART mode
     #[bits(0..=1, rw)]
-    data_size: u2,
+    data_size: Option<DataSizeValue>,
 }
 
 /// AUX_MU_MCR Register
@@ -185,7 +215,7 @@ pub struct MiniUartLineStatusRegister {
 
     /// Whether the transmitter can accept >=1 byte.
     #[bit(5, r)]
-    transmitter_empty: bool,
+    transmitter_not_full: bool,
 
     /// Whether the there was a receiver overrun (character arrived while
     /// receive FIFO was full).
@@ -224,6 +254,14 @@ pub struct MiniUartScratchRegister {
     scratch: u8,
 }
 
+#[bitenum(u2, exhaustive = true)]
+pub enum RtsAutoFlowLevelValue {
+    LeftSpaces3 = 0b00,
+    LeftSpaces2 = 0b01,
+    LeftSpaces1 = 0b10,
+    LeftSpaces4 = 0b11,
+}
+
 /// AUX_MU_CNTL Register
 ///
 /// Access to extra features not found on a normal 16550 UART.
@@ -241,14 +279,8 @@ pub struct MiniUartExtraControlRegister {
 
     /// Configure at what receiver FIFO level RTS is de-asserted in auto-flow
     /// mode.
-    ///
-    /// Values:
-    /// - 0b00: Receive FIFO has 3 empty spaces left
-    /// - 0b01: Receive FIFO has 2 empty spaces left
-    /// - 0b10: Receive FIFO has 1 empty spaces left
-    /// - 0b11: Receive FIFO has 4 empty spaces left
     #[bits(4..=5, rw)]
-    ready_to_send_auto_flow_evel: u2,
+    ready_to_send_auto_flow_level: RtsAutoFlowLevelValue,
 
     /// Enables transmit auto flow-control using CTS. If set, the transmitter
     /// stops if the CTS line is de-asserted.
@@ -275,7 +307,7 @@ pub struct MiniUartExtraControlRegister {
 /// AUX_MU_STAT Register
 ///
 /// Information about internal status not found on a normal 16550 UART.
-#[derive(MmioReadWrite)]
+#[derive(MmioRead)]
 #[repr(C)]
 #[bitfield(u32)]
 pub struct MiniUartExtraStatusRegister {
@@ -343,38 +375,41 @@ pub struct MiniUartBaudRateRegister {
     baud_rate: u16,
 }
 
+pub static UART_READY: AtomicBool = AtomicBool::new(false);
+
 pub fn init_uart() {
     gpio_setup();
     unsafe { asm!("dsb sy") }; // TODO double check this
     mini_uart_setup();
+    UART_READY.store(true, Ordering::Relaxed);
 }
 
 fn gpio_setup() {
     // Pull up GPIO15. By default, it is low, but UART idles on high -> we
     // would receive null bytes if nothing is connected.
-    let gppud = GPIO.gppud().read().with_pull_up_down(u2::new(0b10));
+    let gppud = GpioPullUpDownRegister::ZERO.with_pull_up_down(PullValue::Up);
     GPIO.gppud().write(gppud);
-    wait_cycles(2000); // TODO find out how to calculate educated guess from 150
-    let gppudclk0 = GPIO.gppudclk0().read().with_pull_up_down_clock_15(true);
+    wait_cycles(3000); // TODO use system clock and change to 150
+    let gppudclk0 = GpioPullUpDownClock0Register::ZERO.with_pull_up_down_clock_15(true);
     GPIO.gppudclk0().write(gppudclk0);
-    wait_cycles(2000); // TODO find out how to calculate educated guess from 150
-    let gppud = GPIO.gppud().read().with_pull_up_down(u2::new(0b00));
+    wait_cycles(3000); // TODO use system clock and change to 150
+    let gppud = GpioPullUpDownRegister::ZERO.with_pull_up_down(PullValue::Off);
     GPIO.gppud().write(gppud);
-    let gppudclk0 = GPIO.gppudclk0().read().with_pull_up_down_clock_15(false);
+    let gppudclk0 = GpioPullUpDownClock0Register::ZERO.with_pull_up_down_clock_15(false);
     GPIO.gppudclk0().write(gppudclk0);
 
-    // Set GPIO14 to TXD1 (ALT5) and GPIO15 to RXD1 (ALT5). For this, we need
-    // to write 0b010 to FSEL14 and FSEL15 in GPFSEL1.
+    // Set GPIO14 to TXD1 (ALT5) and GPIO15 to RXD1 (ALT5).
     let gpfsel1 = GPIO
         .gpfsel1()
         .read()
-        .with_fsel14(u3::new(0b010))
-        .with_fsel15(u3::new(0b010));
+        .with_fsel14(FunctionSelectValue::Alt5)
+        .with_fsel15(FunctionSelectValue::Alt5);
     GPIO.gpfsel1().write(gpfsel1);
 }
 
 #[inline(always)]
 fn wait_cycles(n: usize) {
+    // TODO use System Timer at 0x3F00_3000 instead
     for _ in 0..n {
         unsafe { asm!("nop") };
     }
@@ -389,19 +424,26 @@ fn mini_uart_setup() {
 
     // Wait for transmission to finish, then disable receiver and transmitter,
     // wait until idle, clear FIFOs.
-    while !MINI_UART.stat().read().transmitter_done() {}
+    if MINI_UART.cntl().read().transmitter_enable() {
+        while !MINI_UART.stat().read().transmitter_done() {
+            // TODO Check if empty loops is still present in assembly
+        }
+    }
     let cntl = MINI_UART
         .cntl()
         .read()
         .with_receiver_enable(false)
         .with_transmitter_enable(false);
     MINI_UART.cntl().write(cntl);
-    while !MINI_UART.stat().read().transmitter_idle() || !MINI_UART.stat().read().receiver_idle() {}
-    let iir = MINI_UART.iir().read().with_data(u2::new(0b11));
+    let mut stat = MINI_UART.stat().read();
+    while !stat.transmitter_idle() || !stat.receiver_idle() {
+        stat = MINI_UART.stat().read();
+    }
+    let iir = MiniUartInterruptIdentifyRegister::ZERO.with_clear_fifo(ClearFifoValue::Both);
     MINI_UART.iir().write(iir);
 
     // 8-bit mode
-    let lcr = MINI_UART.lcr().read().with_data_size(u2::new(0b11));
+    let lcr = MINI_UART.lcr().read().with_data_size(DataSizeValue::Bits8);
     MINI_UART.lcr().write(lcr);
 
     // Target baud rate: 115200
